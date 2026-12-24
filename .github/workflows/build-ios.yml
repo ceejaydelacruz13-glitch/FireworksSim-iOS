@@ -190,6 +190,18 @@ jobs:
                   pm,
                   lambda s: re.sub(r'\bpublic\s+GUITexture\s+pausedGUI\s*;', 'public Behaviour pausedGUI;', s),
               )
+
+          def fix_webplayer(s):
+              s = re.sub(r'\bRuntimePlatform\.WindowsWebPlayer\b', '((RuntimePlatform)(-101))', s)
+              s = re.sub(r'\bRuntimePlatform\.OSXWebPlayer\b', '((RuntimePlatform)(-102))', s)
+              return s
+
+          for wp in (
+              "Scripts/Assembly-CSharp/NGUITools.cs",
+              "Scripts/Assembly-CSharp/UIInput.cs",
+              "Scripts/Assembly-CSharp/UIPanel.cs",
+          ):
+              patch_file(wp, fix_webplayer)
           PY
           mkdir -p build/iOS ExportedProject/Assets/Editor
           cat << 'CS' > ExportedProject/Assets/Editor/FastImport.cs
@@ -231,6 +243,13 @@ jobs:
           {
               public static void BuildiOS()
               {
+                  PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, "com.fireworkssim.ios");
+                  PlayerSettings.SetScriptingBackend(BuildTargetGroup.iOS, ScriptingImplementation.IL2CPP);
+                  PlayerSettings.SetArchitecture(BuildTargetGroup.iOS, 1); // ARM64
+                  PlayerSettings.iOS.sdkVersion = iOSSdkVersion.DeviceSDK;
+                  PlayerSettings.iOS.targetOSVersionString = "11.0";
+                  PlayerSettings.iOS.appleEnableAutomaticSigning = false;
+
                   string[] scenes = EditorBuildSettings.scenes
                       .Where(s => s.enabled)
                       .Select(s => s.path)
@@ -239,6 +258,7 @@ jobs:
                   {
                       throw new Exception("No enabled scenes found in EditorBuildSettings.");
                   }
+                  Debug.Log("CIBuild: Building " + scenes.Length + " scenes for iOS: " + string.Join(", ", scenes));
                   BuildReport report = BuildPipeline.BuildPlayer(
                       scenes,
                       "/work/build/iOS",
@@ -249,6 +269,7 @@ jobs:
                   {
                       throw new Exception("Build failed: " + report.summary.result);
                   }
+                  Debug.Log("CIBuild: Xcode project exported successfully!");
               }
           }
           CS
@@ -320,6 +341,13 @@ jobs:
           print(f"=== Error Summary: {len(up_locs)} UnityUpgradable, {len(non_up)} NON-upgradable ===")
           for fp, ln, code, msg in non_up[:60]:
               print(f"  {fp}({ln}): {code}: {msg}")
+          print("=== Build / Shader / Player Errors ===")
+          b_re = re.compile(r'CIBuild:|Error building Player|Build failed|Shader error|Exception:|Compilation failed')
+          seen_b = set()
+          for l in lines:
+              if b_re.search(l) and l not in seen_b:
+                  seen_b.add(l)
+                  print(" ", l)
           PY
           echo "=== Last 60 lines ==="
           tail -n 60 unity.log || echo "No unity.log output"
