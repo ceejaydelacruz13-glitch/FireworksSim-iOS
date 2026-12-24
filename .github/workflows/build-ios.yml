@@ -1,4 +1,4 @@
-name: Build iOS Xcode Project (Unity 2019.4 Direct)
+name: Build iOS Xcode Project (Unity 2019.4 + ULF)
 
 on:
   workflow_dispatch:
@@ -9,6 +9,7 @@ permissions:
 jobs:
   build-ios:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -54,22 +55,28 @@ jobs:
           }
           CS
 
-      - name: Build Unity iOS Xcode Project (Direct CLI)
+      - name: Write Unity license file
         env:
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        run: |
+          mkdir -p license
+          printf '%s' "$UNITY_LICENSE" > license/Unity_lic.ulf
+
+      - name: Build Unity iOS Xcode Project (ULF)
         run: |
           docker run --rm \
-            -e UNITY_EMAIL -e UNITY_PASSWORD \
             -v "$PWD:/work" -w /work \
+            -v "$PWD/license/Unity_lic.ulf:/root/.local/share/unity3d/Unity/Unity_lic.ulf:ro" \
             unityci/editor:ubuntu-2019.4.40f1-ios-1 \
             xvfb-run --auto-servernum --server-args="-screen 0 640x480x24" \
               unity-editor -batchmode -nographics -quit \
-              -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
               -projectPath /work/ExportedProject \
               -buildTarget iOS \
               -executeMethod CIBuild.BuildiOS \
-              -logFile /dev/stdout
+              -logFile /work/unity.log || true
+          echo "=== UNITY LOG TAIL ==="
+          tail -n 120 unity.log || echo "No unity.log created"
+          test -d build/iOS && [ "$(ls -A build/iOS)" ]
 
       - name: Pack and upload Xcode project to release v1.2-xcode
         env:
