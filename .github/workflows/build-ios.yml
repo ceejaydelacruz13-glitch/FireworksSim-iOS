@@ -20,7 +20,39 @@ jobs:
           gh release download v1.1-clean --repo "$GITHUB_REPOSITORY" --pattern "Fireworks_Clean.zip" --dir . --clobber
           unzip -q Fireworks_Clean.zip
           rm -f Fireworks_Clean.zip
-          mkdir -p build/iOS
+          mkdir -p build/iOS ExportedProject/Assets/Editor
+          cat << 'CS' > ExportedProject/Assets/Editor/CIBuild.cs
+          using System;
+          using System.Linq;
+          using UnityEditor;
+          using UnityEditor.Build.Reporting;
+          using UnityEngine;
+
+          public static class CIBuild
+          {
+              public static void BuildiOS()
+              {
+                  string[] scenes = EditorBuildSettings.scenes
+                      .Where(s => s.enabled)
+                      .Select(s => s.path)
+                      .ToArray();
+                  if (scenes.Length == 0)
+                  {
+                      throw new Exception("No enabled scenes found in EditorBuildSettings.");
+                  }
+                  BuildReport report = BuildPipeline.BuildPlayer(
+                      scenes,
+                      "/work/build/iOS",
+                      BuildTarget.iOS,
+                      BuildOptions.None
+                  );
+                  if (report.summary.result != BuildResult.Succeeded)
+                  {
+                      throw new Exception("Build failed: " + report.summary.result);
+                  }
+              }
+          }
+          CS
 
       - name: Build Unity iOS Xcode Project (Direct CLI)
         env:
@@ -31,48 +63,13 @@ jobs:
             -e UNITY_EMAIL -e UNITY_PASSWORD \
             -v "$PWD:/work" -w /work \
             unityci/editor:ubuntu-2019.4.40f1-ios-1 \
-            bash -c '
-              mkdir -p /work/ExportedProject/Assets/Editor
-              cat << "CS" > /work/ExportedProject/Assets/Editor/CIBuild.cs
-using System;
-using System.Linq;
-using UnityEditor;
-using UnityEditor.Build.Reporting;
-using UnityEngine;
-
-public static class CIBuild
-{
-    public static void BuildiOS()
-    {
-        string[] scenes = EditorBuildSettings.scenes
-            .Where(s => s.enabled)
-            .Select(s => s.path)
-            .ToArray();
-        if (scenes.Length == 0)
-        {
-            throw new Exception("No enabled scenes found in EditorBuildSettings.");
-        }
-        BuildReport report = BuildPipeline.BuildPlayer(
-            scenes,
-            "/work/build/iOS",
-            BuildTarget.iOS,
-            BuildOptions.None
-        );
-        if (report.summary.result != BuildResult.Succeeded)
-        {
-            throw new Exception("Build failed: " + report.summary.result);
-        }
-    }
-}
-CS
-              xvfb-run --auto-servernum --server-args="-screen 0 640x480x24" \
-                unity-editor -batchmode -nographics -quit \
-                -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
-                -projectPath /work/ExportedProject \
-                -buildTarget iOS \
-                -executeMethod CIBuild.BuildiOS \
-                -logFile /dev/stdout
-            '
+            xvfb-run --auto-servernum --server-args="-screen 0 640x480x24" \
+              unity-editor -batchmode -nographics -quit \
+              -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
+              -projectPath /work/ExportedProject \
+              -buildTarget iOS \
+              -executeMethod CIBuild.BuildiOS \
+              -logFile /dev/stdout
 
       - name: Pack and upload Xcode project to release v1.2-xcode
         env:
