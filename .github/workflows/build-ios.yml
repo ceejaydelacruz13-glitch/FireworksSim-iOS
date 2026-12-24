@@ -155,10 +155,20 @@ jobs:
               lambda s: re.sub(r'^(\s*)(\[AttributeListProvider\(typeof\(ParticleEmitter\)\)\])', r'\1// \2', s, flags=re.M),
           )
 
-          patch_file(
-              "Plugins/Assembly-CSharp-firstpass/Radical.cs",
-              lambda s: s.replace(".SetActiveRecursively(", ".SetActive("),
-          )
+          def fix_radical(s):
+              s = s.replace(".SetActiveRecursively(", ".SetActive(")
+              s = s.replace("return child.SetParent(parent, false);", "return Radical.SetParent(child, parent, false);")
+              s = s.replace("child.SetParent(parent.transform, setScale);", "Radical.SetParent(child, parent.transform, setScale);")
+              return s
+
+          patch_file("Plugins/Assembly-CSharp-firstpass/Radical.cs", fix_radical)
+
+          def fix_mesh_combine(s):
+              s = re.sub(r'[A-Za-z0-9_.]+\.GetTriangleStrip\([^)]*\)', 'new int[0]', s)
+              s = re.sub(r'mesh\.SetTriangleStrip\([^)]*\)\s*;', 'mesh.triangles = array8;', s)
+              return s
+
+          patch_file("Plugins/Assembly-CSharp-firstpass/MeshCombineUtility.cs", fix_mesh_combine)
 
           def fix_waveform(s):
               s = re.sub(r'^(\s*)(\[RequireComponent\(typeof\(GUITexture\)\)\])', r'\1// \2', s, flags=re.M)
@@ -287,10 +297,32 @@ jobs:
         if: always()
         run: |
           ls -lh unity.log || true
-          echo "=== Compiler / API Updater / Build Summary ==="
-          grep -iE "error CS[0-9]*|Compilation failed|Scripts have compiler errors|API Updater|Exception:|Build failed|Shader error" unity.log | awk '!seen[$0]++' | head -n 80 || true
-          echo "=== Last 80 lines ==="
-          tail -n 80 unity.log || echo "No unity.log output"
+          python3 - << 'PY'
+          import re
+          with open("unity.log", "r", encoding="utf-8", errors="replace") as f:
+              lines = [l.rstrip("\n") for l in f]
+          err_re = re.compile(r'^(Assets/[^(]+)\((\d+),\d+\): error (CS\d+): (.*)$')
+          up_locs = set()
+          all_errs = []
+          for l in lines:
+              m = err_re.match(l)
+              if m:
+                  fp, ln, code, msg = m.group(1), int(m.group(2)), m.group(3), m.group(4)
+                  all_errs.append((fp, ln, code, msg))
+                  if "UnityUpgradable" in msg:
+                      up_locs.add((fp, ln))
+          seen = set()
+          non_up = []
+          for item in all_errs:
+              if (item[0], item[1]) not in up_locs and item not in seen:
+                  seen.add(item)
+                  non_up.append(item)
+          print(f"=== Error Summary: {len(up_locs)} UnityUpgradable, {len(non_up)} NON-upgradable ===")
+          for fp, ln, code, msg in non_up[:60]:
+              print(f"  {fp}({ln}): {code}: {msg}")
+          PY
+          echo "=== Last 60 lines ==="
+          tail -n 60 unity.log || echo "No unity.log output"
 
       - name: Pack and upload Xcode project to release v1.2-xcode
         env:
