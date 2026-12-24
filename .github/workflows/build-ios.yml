@@ -1,0 +1,47 @@
+name: Build iOS Xcode Project (Unity 2019.4)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Download Fireworks_Clean.zip from v1.1-clean
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download v1.1-clean --repo "$GITHUB_REPOSITORY" --pattern "Fireworks_Clean.zip" --dir . --clobber
+          unzip -q Fireworks_Clean.zip
+          rm -f Fireworks_Clean.zip
+          ls -la ExportedProject/Assets
+
+      - name: Build Unity iOS Xcode Project
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 2019.4.40f1
+          targetPlatform: iOS
+          projectPath: ExportedProject
+          buildsPath: build
+          buildName: FireworksSim
+
+      - name: Pack and upload Xcode project to release v1.2-xcode
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd build && zip -rq ../Fireworks_Xcode.zip iOS && cd ..
+          ls -lh Fireworks_Xcode.zip
+          if gh release view v1.2-xcode --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v1.2-xcode Fireworks_Xcode.zip --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create v1.2-xcode Fireworks_Xcode.zip --repo "$GITHUB_REPOSITORY" --title "Fireworks Xcode Project (Unity 2019.4)" --notes "Generated iOS Xcode project from v1.1-clean"
+          fi
