@@ -33,6 +33,7 @@ jobs:
           projectPath: ExportedProject
           buildsPath: build
           buildName: FireworksSim
+          versioning: None
 
       - name: Pack and upload Xcode project to release v1.2-xcode
         env:
