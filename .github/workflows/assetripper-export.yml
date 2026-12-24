@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   export:
@@ -66,10 +66,14 @@ jobs:
           cd "$GITHUB_WORKSPACE/output"
           ls -la
           zip -r "$GITHUB_WORKSPACE/Fireworks_Export.zip" .
+          ls -lh "$GITHUB_WORKSPACE/Fireworks_Export.zip"
 
-      - name: Upload ExportedProject artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Fireworks_Export
-          path: ${{ github.workspace }}/Fireworks_Export.zip
-          retention-days: 7
+      - name: Upload ExportedProject to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v1.0-export --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v1.0-export "$GITHUB_WORKSPACE/Fireworks_Export.zip" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create v1.0-export "$GITHUB_WORKSPACE/Fireworks_Export.zip" --repo "$GITHUB_REPOSITORY" --title "Fireworks ExportedProject" --notes "AssetRipper cloud export"
+          fi
