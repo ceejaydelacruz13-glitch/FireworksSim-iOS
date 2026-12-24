@@ -9,18 +9,20 @@ permissions:
 jobs:
   build-ios:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Download Fireworks_Clean.zip from v1.1-clean
+      - name: Download Fireworks_Clean.zip and strip heavy lightmaps
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release download v1.1-clean --repo "$GITHUB_REPOSITORY" --pattern "Fireworks_Clean.zip" --dir . --clobber
           unzip -q Fireworks_Clean.zip
           rm -f Fireworks_Clean.zip
+          find ExportedProject/Assets -type f \( -name "LightmapFar-*.png*" -o -name "LightmapNear-*.png*" \) -delete
+          echo "Remaining lightmap PNGs: $(find ExportedProject/Assets -type f -name 'Lightmap*.png' | wc -l)"
           mkdir -p build/iOS ExportedProject/Assets/Editor
           cat << 'CS' > ExportedProject/Assets/Editor/CIBuild.cs
           using System;
@@ -59,9 +61,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ExportedProject/Library
-          key: unity-lib-ios-2019.4-v1-${{ github.run_id }}
+          key: unity-lib-ios-2019.4-v2-${{ github.run_id }}
           restore-keys: |
-            unity-lib-ios-2019.4-v1-
+            unity-lib-ios-2019.4-v2-
 
       - name: Write Unity license file and machine-id
         env:
@@ -74,7 +76,7 @@ jobs:
       - name: Build Unity iOS Xcode Project
         run: |
           touch unity.log
-          timeout -k 10 1800 docker run --rm --init --name unity-build \
+          timeout -k 10 1200 docker run --rm --init --name unity-build \
             -v "$PWD:/work" -w /work \
             -v "$PWD/license/Unity_lic.ulf:/root/.local/share/unity3d/Unity/Unity_lic.ulf:ro" \
             -v "$PWD/license/machine-id:/etc/machine-id:ro" \
@@ -93,7 +95,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ExportedProject/Library
-          key: unity-lib-ios-2019.4-v1-${{ github.run_id }}
+          key: unity-lib-ios-2019.4-v2-${{ github.run_id }}
 
       - name: Print Unity log (always)
         if: always()
@@ -110,5 +112,5 @@ jobs:
           if gh release view v1.2-xcode --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload v1.2-xcode Fireworks_Xcode.zip --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create v1.2-xcode Fireworks_Xcode.zip --repo "$GITHUB_REPOSITORY" --title "Fireworks Xcode Project (Unity 2019.4)" --notes "Generated iOS Xcode project from v1.1-clean"
+            gh release create v1.2-xcode Fireworks_Xcode.zip --repo "$GITHUB_REPOSITORY" --title "Fireworks Xcode Project (Unity 2019.4)" --notes "Generated iOS Xcode project from v1.1-clean (lightmaps stripped for fast build)"
           fi
