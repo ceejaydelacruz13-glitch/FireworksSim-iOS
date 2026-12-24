@@ -59,7 +59,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ExportedProject/Library
-          key: unity-lib-ios-2019.4-v1
+          key: unity-lib-ios-2019.4-v1-${{ github.run_id }}
+          restore-keys: |
+            unity-lib-ios-2019.4-v1-
 
       - name: Write Unity license file and machine-id
         env:
