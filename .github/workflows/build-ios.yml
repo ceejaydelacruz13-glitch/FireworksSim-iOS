@@ -1,4 +1,4 @@
-name: Build iOS Xcode Project (Unity 2019.4 + ULF)
+name: Build iOS Xcode Project (Unity 2019.4 + ULF Debug)
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
 jobs:
   build-ios:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -55,25 +55,29 @@ jobs:
           }
           CS
 
-      - name: Write Unity license file
+      - name: Write Unity license file (check size only)
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
         run: |
           mkdir -p license
           printf '%s' "$UNITY_LICENSE" > license/Unity_lic.ulf
+          ls -lh license/Unity_lic.ulf
+          echo "Line count: $(wc -l < license/Unity_lic.ulf)"
 
-      - name: Build Unity iOS Xcode Project (ULF)
+      - name: Build Unity iOS Xcode Project (ULF + 3m diagnostic cap)
         run: |
-          docker run --rm \
+          touch unity.log
+          tail -f unity.log &
+          TAIL_PID=$!
+          timeout 180 docker run --rm \
             -v "$PWD:/work" -w /work \
             -v "$PWD/license/Unity_lic.ulf:/root/.local/share/unity3d/Unity/Unity_lic.ulf:ro" \
             unityci/editor:ubuntu-2019.4.40f1-ios-1 \
-            xvfb-run --auto-servernum --server-args="-screen 0 640x480x24" \
-              unity-editor -batchmode -nographics -quit \
-              -projectPath /work/ExportedProject \
-              -buildTarget iOS \
-              -executeMethod CIBuild.BuildiOS \
-              -logFile -
+            bash -c 'echo "[CONTAINER] Started, checking unity-editor..."; which unity-editor; ls -la /root/.local/share/unity3d/Unity/; xvfb-run --auto-servernum --server-args="-screen 0 640x480x24" unity-editor -batchmode -nographics -quit -projectPath /work/ExportedProject -buildTarget iOS -executeMethod CIBuild.BuildiOS -logFile /work/unity.log' || echo "[RUNNER] Docker exited or hit 180s timeout"
+          kill $TAIL_PID 2>/dev/null || true
+          echo "=== FINAL UNITY.LOG TAIL ==="
+          ls -lh unity.log
+          tail -n 120 unity.log
           test -d build/iOS && [ "$(ls -A build/iOS)" ]
 
       - name: Pack and upload Xcode project to release v1.2-xcode
