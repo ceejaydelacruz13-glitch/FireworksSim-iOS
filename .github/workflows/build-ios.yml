@@ -14,6 +14,22 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
+      - name: Free disk space
+        run: |
+          echo "=== Disk BEFORE cleanup ==="
+          df -h /
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/share/swift \
+            /usr/local/share/boost \
+            /usr/local/graalvm || true
+          echo "=== Disk AFTER cleanup ==="
+          df -h /
+
       - name: Download, strip lightmaps/packages, downscale (256px), and patch Unity 4 scripts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -305,6 +321,7 @@ jobs:
               -buildTarget iOS \
               -executeMethod CIBuild.BuildiOS \
               -logFile - 2>&1 | tee /work/unity.log' || docker kill unity-build 2>/dev/null || true
+          df -h /
           test -d build/iOS && [ "$(ls -A build/iOS)" ]
 
       - name: Save Unity Library cache (always)
@@ -356,6 +373,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          rm -rf ExportedProject
           cd build && zip -rq ../Fireworks_Xcode.zip iOS && cd ..
           ls -lh Fireworks_Xcode.zip
           if gh release view v1.2-xcode --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
