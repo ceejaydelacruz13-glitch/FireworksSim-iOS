@@ -9,7 +9,7 @@ permissions:
 jobs:
   build-ios:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -64,28 +64,23 @@ jobs:
           printf 'c3a3469ae81c405d840e15186241b49c\n' > license/machine-id
           ls -lh license/Unity_lic.ulf license/machine-id
 
-      - name: Build Unity iOS Xcode Project (ULF + machine-id match)
+      - name: Build Unity iOS Xcode Project (hard 5m cap)
         run: |
           touch unity.log
-          tail -f unity.log &
-          TAIL_PID=$!
-          timeout 600 docker run --rm \
+          timeout -k 10 300 docker run --rm --init --name unity-build \
             -v "$PWD:/work" -w /work \
             -v "$PWD/license/Unity_lic.ulf:/root/.local/share/unity3d/Unity/Unity_lic.ulf:ro" \
             -v "$PWD/license/machine-id:/etc/machine-id:ro" \
             -v "$PWD/license/machine-id:/var/lib/dbus/machine-id:ro" \
             unityci/editor:ubuntu-2019.4.40f1-ios-1 \
-            xvfb-run --auto-servernum --server-args="-screen 0 640x480x24" \
-              unity-editor -batchmode -nographics -quit \
-              -projectPath /work/ExportedProject \
-              -buildTarget iOS \
-              -executeMethod CIBuild.BuildiOS \
-              -logFile /work/unity.log || echo "[RUNNER] Docker exited or hit 600s timeout"
-          kill $TAIL_PID 2>/dev/null || true
-          echo "=== FINAL UNITY.LOG TAIL ==="
-          ls -lh unity.log
-          tail -n 120 unity.log
+            bash -c 'echo "[CONTAINER] Started with machine-id: $(cat /etc/machine-id)"; xvfb-run --auto-servernum --server-args="-screen 0 640x480x24" unity-editor -batchmode -nographics -quit -projectPath /work/ExportedProject -buildTarget iOS -executeMethod CIBuild.BuildiOS -logFile /work/unity.log' || docker kill unity-build 2>/dev/null || true
           test -d build/iOS && [ "$(ls -A build/iOS)" ]
+
+      - name: Print Unity log (always)
+        if: always()
+        run: |
+          ls -lh unity.log || true
+          tail -n 120 unity.log || echo "No unity.log output"
 
       - name: Pack and upload Xcode project to release v1.2-xcode
         env:
