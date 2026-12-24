@@ -9,7 +9,7 @@ permissions:
 jobs:
   build-ios:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -73,9 +73,7 @@ jobs:
               -projectPath /work/ExportedProject \
               -buildTarget iOS \
               -executeMethod CIBuild.BuildiOS \
-              -logFile /work/unity.log || true
-          echo "=== UNITY LOG TAIL ==="
-          tail -n 120 unity.log || echo "No unity.log created"
+              -logFile -
           test -d build/iOS && [ "$(ls -A build/iOS)" ]
 
       - name: Pack and upload Xcode project to release v1.2-xcode
