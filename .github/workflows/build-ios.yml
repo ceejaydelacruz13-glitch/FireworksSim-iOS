@@ -14,7 +14,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Download, strip lightmaps/packages, and downscale assets (256px)
+      - name: Download, strip lightmaps/packages, downscale (256px), and patch Unity 4 scripts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -24,10 +24,11 @@ jobs:
           find ExportedProject/Assets -type f \( -name "LightmapFar-*.png*" -o -name "LightmapNear-*.png*" \) -delete
           python3 -m pip install -q pillow
           python3 - << 'PY'
-          import json, os
+          import json, os, re
           from concurrent.futures import ThreadPoolExecutor
           from PIL import Image
 
+          # 1. Strip unused packages
           mf = "ExportedProject/Packages/manifest.json"
           drop = {
               "com.unity.collab-proxy",
@@ -50,6 +51,7 @@ jobs:
                   json.dump(data, f, indent=2)
               print(f"Removed {len(removed)} unused packages: {removed}")
 
+          # 2. Parallel resize images to max 256px
           max_dim = 256
           exts = (".png", ".jpg", ".jpeg", ".tga", ".bmp")
           targets = []
@@ -83,9 +85,102 @@ jobs:
           with ThreadPoolExecutor(max_workers=4) as ex:
               resized = sum(ex.map(resize_one, targets))
           print(f"Downscaled {resized}/{len(targets)} images to max {max_dim}px")
+
+          # 3. Unity 4 -> 2019.4 script compatibility patches
+          def patch_file(rel, fn):
+              p = os.path.join("ExportedProject/Assets", rel)
+              if not os.path.exists(p):
+                  print(f"PATCH SKIP (missing): {rel}")
+                  return
+              with open(p, "r", encoding="utf-8", errors="replace") as f:
+                  orig = f.read()
+              new = fn(orig)
+              if new != orig:
+                  with open(p, "w", encoding="utf-8") as f:
+                      f.write(new)
+                  print(f"PATCHED: {rel}")
+              else:
+                  print(f"PATCH NO-OP: {rel}")
+
+          def remove_with_meta(rel):
+              p = os.path.join("ExportedProject/Assets", rel)
+              for fp in (p, p + ".meta"):
+                  if os.path.exists(fp):
+                      os.remove(fp)
+                      print(f"REMOVED: {fp}")
+
+          for unused in (
+              "Plugins/Assembly-CSharp-firstpass/SimpleCaller.cs",
+              "Plugins/Assembly-CSharp-firstpass/EveryplayTest.cs",
+              "Plugins/Assembly-CSharp-firstpass/EveryplayFaceCamTest.cs",
+              "Plugins/Assembly-CSharp-firstpass/InheritableRPC.cs",
+              "Plugins/Assembly-CSharp-firstpass/InheritableRPCExtensions.cs",
+              "Plugins/Assembly-CSharp-firstpass/RPCEnabler.cs",
+          ):
+              remove_with_meta(unused)
+
+          for asm_info in (
+              "Plugins/Assembly-UnityScript-firstpass/Properties/AssemblyInfo.cs",
+              "Scripts/Assembly-UnityScript/Properties/AssemblyInfo.cs",
+          ):
+              patch_file(
+                  asm_info,
+                  lambda s: re.sub(r'^(\s*)(\[assembly:\s*AssemblyVersion\b[^\n]*\])', r'\1// \2', s, flags=re.M),
+              )
+
+          patch_file(
+              "Plugins/Assembly-CSharp-firstpass/SomeBaseClass.cs",
+              lambda s: re.sub(r'^(\s*)(\[\s*RPC\s*\])', r'\1// \2', s, flags=re.M),
+          )
+
+          def add_ai_using(s):
+              if "using UnityEngine.AI;" in s:
+                  return s
+              return re.sub(r'^(using UnityEngine;\s*)$', r'\1using UnityEngine.AI;\n', s, count=1, flags=re.M)
+
+          for nav_file in (
+              "Plugins/Assembly-CSharp-firstpass/SerializeNavMeshAgent.cs",
+              "Plugins/Assembly-CSharp-firstpass/JSONLevelLoader.cs",
+              "Plugins/Assembly-CSharp-firstpass/LevelLoader.cs",
+          ):
+              patch_file(nav_file, add_ai_using)
+
+          patch_file(
+              "Plugins/Assembly-CSharp-firstpass/SerializeRenderer.cs",
+              lambda s: re.sub(r'^(\s*)(\[ComponentSerializerFor\(typeof\((ClothRenderer|ParticleRenderer)\)\)\])', r'\1// \2', s, flags=re.M),
+          )
+
+          patch_file(
+              "Plugins/Assembly-CSharp-firstpass/ProviderRendererAttributes.cs",
+              lambda s: re.sub(r'^(\s*)(\[AttributeListProvider\(typeof\(ParticleEmitter\)\)\])', r'\1// \2', s, flags=re.M),
+          )
+
+          patch_file(
+              "Plugins/Assembly-CSharp-firstpass/Radical.cs",
+              lambda s: s.replace(".SetActiveRecursively(", ".SetActive("),
+          )
+
+          def fix_waveform(s):
+              s = re.sub(r'^(\s*)(\[RequireComponent\(typeof\(GUITexture\)\)\])', r'\1// \2', s, flags=re.M)
+              s = re.sub(r'^(\s*)(.*guiTexture\..*)$', r'\1// \2', s, flags=re.M)
+              s = s.replace("base.audio.", "GetComponent<AudioSource>().")
+              return s
+
+          for wf in (
+              "Scripts/Assembly-CSharp/DrawWaveform.cs",
+              "Scripts/Assembly-CSharp/DrawWaveForCompleteSong.cs",
+          ):
+              patch_file(wf, fix_waveform)
+
+          for pm in (
+              "Scripts/Assembly-UnityScript/JSONPauseMenu.cs",
+              "Scripts/Assembly-UnityScript/PauseMenu.cs",
+          ):
+              patch_file(
+                  pm,
+                  lambda s: re.sub(r'\bpublic\s+GUITexture\s+pausedGUI\s*;', 'public Behaviour pausedGUI;', s),
+              )
           PY
-          echo "Top 15 largest remaining files in Assets:"
-          find ExportedProject/Assets -type f -printf '%s\t%p\n' | sort -nr | head -n 15
           mkdir -p build/iOS ExportedProject/Assets/Editor
           cat << 'CS' > ExportedProject/Assets/Editor/FastImport.cs
           using UnityEditor;
@@ -174,7 +269,7 @@ jobs:
             -v "$PWD/license/machine-id:/var/lib/dbus/machine-id:ro" \
             unityci/editor:ubuntu-2019.4.40f1-ios-1 \
             bash -o pipefail -c 'xvfb-run --auto-servernum --server-args="-screen 0 640x480x24" \
-              unity-editor -batchmode -nographics -quit \
+              unity-editor -batchmode -nographics -quit -accept-apiupdate \
               -projectPath /work/ExportedProject \
               -buildTarget iOS \
               -executeMethod CIBuild.BuildiOS \
@@ -192,7 +287,10 @@ jobs:
         if: always()
         run: |
           ls -lh unity.log || true
-          tail -n 120 unity.log || echo "No unity.log output"
+          echo "=== Compiler / API Updater / Build Summary ==="
+          grep -iE "error CS[0-9]*|Compilation failed|Scripts have compiler errors|API Updater|Exception:|Build failed|Shader error" unity.log | awk '!seen[$0]++' | head -n 80 || true
+          echo "=== Last 80 lines ==="
+          tail -n 80 unity.log || echo "No unity.log output"
 
       - name: Pack and upload Xcode project to release v1.2-xcode
         env:
@@ -203,5 +301,5 @@ jobs:
           if gh release view v1.2-xcode --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload v1.2-xcode Fireworks_Xcode.zip --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create v1.2-xcode Fireworks_Xcode.zip --repo "$GITHUB_REPOSITORY" --title "Fireworks Xcode Project (Unity 2019.4)" --notes "Generated iOS Xcode project from v1.1-clean (fast uncompressed 256px + stripped packages)"
+            gh release create v1.2-xcode Fireworks_Xcode.zip --repo "$GITHUB_REPOSITORY" --title "Fireworks Xcode Project (Unity 2019.4)" --notes "Generated iOS Xcode project from v1.1-clean (256px + Unity 4 compatibility patches)"
           fi
