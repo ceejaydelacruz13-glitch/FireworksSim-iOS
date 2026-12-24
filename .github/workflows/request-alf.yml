@@ -9,17 +9,12 @@ permissions:
 jobs:
   request-alf:
     runs-on: ubuntu-latest
-    container:
-      image: unityci/editor:ubuntu-2019.4.40f1-base-1
     steps:
       - name: Generate .alf file
         run: |
-          unity-editor \
-            -quit \
-            -batchmode \
-            -nographics \
-            -logFile /dev/stdout \
-            -createManualActivationFile || true
+          docker run --rm -v "$PWD:/work" -w /work \
+            unityci/editor:ubuntu-2019.4.40f1-base-1 \
+            unity-editor -quit -batchmode -nographics -logFile /dev/stdout -createManualActivationFile || true
           ls -la *.alf
 
       - name: Upload .alf to GitHub Release
