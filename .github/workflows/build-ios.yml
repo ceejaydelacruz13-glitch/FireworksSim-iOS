@@ -1,4 +1,4 @@
-name: Build iOS Xcode Project (Unity 2019.4 + ULF Debug)
+name: Build iOS Xcode Project (Unity 2019.4 + ULF)
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
 jobs:
   build-ios:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -55,25 +55,32 @@ jobs:
           }
           CS
 
-      - name: Write Unity license file (check size only)
+      - name: Write Unity license file and machine-id
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
         run: |
           mkdir -p license
           printf '%s' "$UNITY_LICENSE" > license/Unity_lic.ulf
-          ls -lh license/Unity_lic.ulf
-          echo "Line count: $(wc -l < license/Unity_lic.ulf)"
+          printf 'c3a3469ae81c405d840e15186241b49c\n' > license/machine-id
+          ls -lh license/Unity_lic.ulf license/machine-id
 
-      - name: Build Unity iOS Xcode Project (ULF + 3m diagnostic cap)
+      - name: Build Unity iOS Xcode Project (ULF + machine-id match)
         run: |
           touch unity.log
           tail -f unity.log &
           TAIL_PID=$!
-          timeout 180 docker run --rm \
+          timeout 600 docker run --rm \
             -v "$PWD:/work" -w /work \
             -v "$PWD/license/Unity_lic.ulf:/root/.local/share/unity3d/Unity/Unity_lic.ulf:ro" \
+            -v "$PWD/license/machine-id:/etc/machine-id:ro" \
+            -v "$PWD/license/machine-id:/var/lib/dbus/machine-id:ro" \
             unityci/editor:ubuntu-2019.4.40f1-ios-1 \
-            bash -c 'echo "[CONTAINER] Started, checking unity-editor..."; which unity-editor; ls -la /root/.local/share/unity3d/Unity/; xvfb-run --auto-servernum --server-args="-screen 0 640x480x24" unity-editor -batchmode -nographics -quit -projectPath /work/ExportedProject -buildTarget iOS -executeMethod CIBuild.BuildiOS -logFile /work/unity.log' || echo "[RUNNER] Docker exited or hit 180s timeout"
+            xvfb-run --auto-servernum --server-args="-screen 0 640x480x24" \
+              unity-editor -batchmode -nographics -quit \
+              -projectPath /work/ExportedProject \
+              -buildTarget iOS \
+              -executeMethod CIBuild.BuildiOS \
+              -logFile /work/unity.log || echo "[RUNNER] Docker exited or hit 600s timeout"
           kill $TAIL_PID 2>/dev/null || true
           echo "=== FINAL UNITY.LOG TAIL ==="
           ls -lh unity.log
