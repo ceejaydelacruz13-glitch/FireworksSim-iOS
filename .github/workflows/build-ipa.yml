@@ -1,0 +1,97 @@
+name: Compile iOS IPA (Xcode)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Select best Xcode version
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          XCODE_15=$(ls -d /Applications/Xcode_15*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$XCODE_15" ]; then
+            echo "Selecting $XCODE_15 for Unity 2019.4 compatibility"
+            sudo xcode-select -s "$XCODE_15"
+          fi
+          xcodebuild -version
+
+      - name: Download and unpack Fireworks_Xcode.zip (v1.2-xcode)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download v1.2-xcode --repo "$GITHUB_REPOSITORY" --pattern "Fireworks_Xcode.zip" --dir . --clobber
+          unzip -q Fireworks_Xcode.zip
+          rm -f Fireworks_Xcode.zip
+          PROJ=$(find . -maxdepth 3 -name "Unity-iPhone.xcodeproj" | head -n 1)
+          test -n "$PROJ"
+          PROJ_DIR=$(dirname "$PROJ")
+          echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
+          echo "Found Xcode project in: $PROJ_DIR"
+          find "$PROJ_DIR" \( -name "*.sh" -o -name "MapFileParser" -o -name "il2cpp" \) -exec chmod +x {} + 2>/dev/null || true
+          xcodebuild -project "$PROJ_DIR/Unity-iPhone.xcodeproj" -list
+
+      - name: Build unsigned iOS app
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project "$PROJ_DIR/Unity-iPhone.xcodeproj" \
+            -scheme Unity-iPhone \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$PWD/DerivedData" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=12.0 \
+            ENABLE_BITCODE=NO \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_ENTITLEMENTS="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            DEVELOPMENT_TEAM="" \
+            GCC_TREAT_WARNINGS_AS_ERRORS=NO \
+            build 2>&1 | tee xcodebuild.log
+
+      - name: Print Xcode build errors (on failure)
+        if: failure()
+        run: |
+          echo "=== Key Xcode / Linker Errors ==="
+          grep -E "error:|Undefined symbols|ld: |Command .* failed|fatal error:" xcodebuild.log | tail -n 80 || true
+          echo "=== Last 60 lines ==="
+          tail -n 60 xcodebuild.log || true
+
+      - name: Package unsigned .ipa and upload to release v1.3-ipa
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PRODUCTS_DIR="$PWD/DerivedData/Build/Products/Release-iphoneos"
+          APP_PATH=$(find "$PRODUCTS_DIR" -maxdepth 1 -name "*.app" | head -n 1)
+          test -d "$APP_PATH"
+          APP_NAME=$(basename "$APP_PATH")
+          echo "Packaging $APP_NAME..."
+          rm -rf Payload FireworksSim-iOS-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          if [ -d "$PRODUCTS_DIR/UnityFramework.framework" ] && [ ! -d "Payload/$APP_NAME/Frameworks/UnityFramework.framework" ]; then
+            mkdir -p "Payload/$APP_NAME/Frameworks"
+            cp -R "$PRODUCTS_DIR/UnityFramework.framework" "Payload/$APP_NAME/Frameworks/"
+          fi
+          rm -rf "Payload/$APP_NAME/_CodeSignature"
+          ls -lh "Payload/$APP_NAME"
+          zip -rq FireworksSim-iOS-unsigned.ipa Payload
+          ls -lh FireworksSim-iOS-unsigned.ipa
+          if gh release view v1.3-ipa --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v1.3-ipa FireworksSim-iOS-unsigned.ipa --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create v1.3-ipa FireworksSim-iOS-unsigned.ipa --repo "$GITHUB_REPOSITORY" --title "FireworksSim iOS Unsigned IPA" --notes "Unsigned ARM64 iOS IPA compiled from v1.2-xcode via Xcode"
+          fi
