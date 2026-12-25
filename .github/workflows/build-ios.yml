@@ -213,7 +213,7 @@ jobs:
                   lambda s: re.sub(r'\bpublic\s+GUITexture\s+pausedGUI\s*;', 'public Behaviour pausedGUI;', s),
               )
 
-          # Replace all removed Unity 4/5 RuntimePlatform enum values across all .cs files
+          # Replace removed Unity 4/5 RuntimePlatform enums & Resources.LoadAssetAtPath across all .cs files
           removed_platforms = {
               "WindowsWebPlayer": "((RuntimePlatform)(-101))",
               "OSXWebPlayer": "((RuntimePlatform)(-102))",
@@ -231,7 +231,9 @@ jobs:
               "SamsungTVPlayer": "((RuntimePlatform)(-114))",
           }
           rp_re = re.compile(r'\bRuntimePlatform\.(' + '|'.join(removed_platforms.keys()) + r')\b')
+          load_re = re.compile(r'\b(?:UnityEngine\.)?Resources\.LoadAssetAtPath\b')
           rp_patched = 0
+          load_patched = 0
           for dirpath, _, filenames in os.walk("ExportedProject/Assets"):
               for fn in filenames:
                   if fn.endswith(".cs") and fn != "PreWarm.cs":
@@ -240,13 +242,42 @@ jobs:
                           orig = f.read()
                       new = rp_re.sub(lambda m: removed_platforms[m.group(1)], orig)
                       if new != orig:
-                          with open(fp, "w", encoding="utf-8") as f:
-                              f.write(new)
                           rp_patched += 1
-                          print(f"PATCHED RuntimePlatform: {fp}")
-          print(f"Patched RuntimePlatform enums in {rp_patched} files")
+                      new2 = load_re.sub("global::Unity4Compat.LoadAssetAtPath", new)
+                      if new2 != new:
+                          load_patched += 1
+                          print(f"PATCHED LoadAssetAtPath: {fp}")
+                      if new2 != orig:
+                          with open(fp, "w", encoding="utf-8") as f:
+                              f.write(new2)
+          print(f"Patched RuntimePlatform in {rp_patched} files, LoadAssetAtPath in {load_patched} files")
           PY
-          mkdir -p build/iOS ExportedProject/Assets/Editor
+          mkdir -p build/iOS ExportedProject/Assets/Plugins ExportedProject/Assets/Editor
+          cat << 'CS' > ExportedProject/Assets/Plugins/Unity4Compat.cs
+          using System;
+          using UnityEngine;
+
+          public static class Unity4Compat
+          {
+              public static UnityEngine.Object LoadAssetAtPath(string path, Type type)
+              {
+          #if UNITY_EDITOR
+                  return UnityEditor.AssetDatabase.LoadAssetAtPath(path, type);
+          #else
+                  return null;
+          #endif
+              }
+
+              public static T LoadAssetAtPath<T>(string path) where T : UnityEngine.Object
+              {
+          #if UNITY_EDITOR
+                  return UnityEditor.AssetDatabase.LoadAssetAtPath<T>(path);
+          #else
+                  return null;
+          #endif
+              }
+          }
+          CS
           cat << 'CS' > ExportedProject/Assets/Editor/FastImport.cs
           using UnityEditor;
           using UnityEngine;
@@ -386,7 +417,7 @@ jobs:
           for fp, ln, code, msg in non_up[:60]:
               print(f"  {fp}({ln}): {code}: {msg}")
           print("=== Build / Shader / Player Errors ===")
-          b_re = re.compile(r'CIBuild:|Error building Player|Build failed|Shader error|Exception:|Compilation failed')
+          b_re = re.compile(r'CIBuild:|Error building Player|Build failed|Shader error|Exception:|Compilation failed|Recompiling scripts for player build')
           seen_b = set()
           for l in lines:
               if b_re.search(l) and l not in seen_b:
