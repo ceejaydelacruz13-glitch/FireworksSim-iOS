@@ -317,6 +317,10 @@ jobs:
           {
               public static void BuildiOS()
               {
+                  PlayerSettings.companyName = "FireworksSim";
+                  PlayerSettings.productName = "FireworksSim";
+                  PlayerSettings.bundleVersion = "1.0";
+                  PlayerSettings.iOS.buildNumber = "1";
                   PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, "com.fireworkssim.ios");
                   PlayerSettings.SetScriptingBackend(BuildTargetGroup.iOS, ScriptingImplementation.IL2CPP);
                   PlayerSettings.SetArchitecture(BuildTargetGroup.iOS, 1); // ARM64
