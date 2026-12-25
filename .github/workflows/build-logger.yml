@@ -1,0 +1,26 @@
+name: Build fw_logger.dylib
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile arm64 dylib
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=12.0 \
+            -dynamiclib -fvisibility=hidden \
+            logger/fw_logger.c -o fw_logger.dylib
+          file fw_logger.dylib
+          codesign -s - fw_logger.dylib
+      - name: Upload to v1.3-ipa
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v1.3-ipa fw_logger.dylib --repo "$GITHUB_REPOSITORY" --clobber
