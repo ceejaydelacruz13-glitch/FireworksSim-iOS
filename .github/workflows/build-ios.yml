@@ -280,6 +280,7 @@ jobs:
                       ngui_patched += 1
           print(f"Patched NGUI/Language guards in {ngui_patched} files")
           PY
+          python3 scripts/fix_dummy_shaders.py ExportedProject/Assets
           mkdir -p build/iOS ExportedProject/Assets/Plugins ExportedProject/Assets/Editor
           cat << 'CS' > ExportedProject/Assets/Plugins/Unity4Compat.cs
           using System;

@@ -89,12 +89,45 @@ jobs:
             mkdir -p "Payload/$APP_NAME/Frameworks"
             cp -R "$PRODUCTS_DIR/UnityFramework.framework" "Payload/$APP_NAME/Frameworks/"
           fi
+          APP_NAME="$APP_NAME" python3 - <<'PL'
+          import os, plistlib
+          ip = os.path.join("Payload", os.environ["APP_NAME"], "Info.plist")
+          pl = plistlib.loads(open(ip, "rb").read())
+          pl["UIFileSharingEnabled"] = True
+          pl["LSSupportsOpeningDocumentsInPlace"] = True
+          open(ip, "wb").write(plistlib.dumps(pl))
+          print("Enabled FileSharing in", ip)
+          PL
           rm -rf "Payload/$APP_NAME/_CodeSignature"
           ls -lh "Payload/$APP_NAME"
           zip -rq FireworksSim-iOS-unsigned.ipa Payload
           ls -lh FireworksSim-iOS-unsigned.ipa
+          # Compile & inject fw_logger.dylib (Save redirect + logger)
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=12.0             -dynamiclib -lobjc -Wl,-install_name,@rpath/fw_logger.dylib             logger/fw_logger.c -o fw_logger.dylib
+          codesign -f -s - fw_logger.dylib
+          mkdir -p "Payload/$APP_NAME/Frameworks"
+          cp fw_logger.dylib "Payload/$APP_NAME/Frameworks/fw_logger.dylib"
+          APP_NAME="$APP_NAME" python3 - <<'INJ'
+          import os, struct, plistlib
+          app = os.path.join("Payload", os.environ["APP_NAME"])
+          exe = os.path.join(app, plistlib.loads(open(os.path.join(app, "Info.plist"), "rb").read())["CFBundleExecutable"])
+          b = bytearray(open(exe, "rb").read())
+          if b"@rpath/fw_logger.dylib" not in b:
+              m, _, _, _, nc, sz, _, _ = struct.unpack_from("<IIIIIIII", b, 0)
+              assert m == 0xfeedfacf, "not arm64"
+              off = 32 + sz
+              assert b[off:off+48] == b"\x00" * 48, "no header space"
+              b[off:off+48] = struct.pack("<IIIIII", 12, 48, 24, 2, 65536, 65536) + b"@rpath/fw_logger.dylib\x00\x00"
+              struct.pack_into("<II", b, 16, nc + 1, sz + 48)
+              open(exe, "wb").write(b)
+              print("Injected @rpath/fw_logger.dylib into", exe)
+          INJ
+          rm -rf "Payload/$APP_NAME/_CodeSignature"
+          zip -rq FireworksSim-iOS-logged.ipa Payload
+          ls -lh FireworksSim-iOS-logged.ipa
           if gh release view v1.3-ipa --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v1.3-ipa FireworksSim-iOS-unsigned.ipa --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload v1.3-ipa FireworksSim-iOS-unsigned.ipa FireworksSim-iOS-logged.ipa fw_logger.dylib --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create v1.3-ipa FireworksSim-iOS-unsigned.ipa --repo "$GITHUB_REPOSITORY" --title "FireworksSim iOS Unsigned IPA" --notes "Unsigned ARM64 iOS IPA compiled from v1.2-xcode via Xcode"
+            gh release create v1.3-ipa FireworksSim-iOS-unsigned.ipa FireworksSim-iOS-logged.ipa fw_logger.dylib --repo "$GITHUB_REPOSITORY" --title "FireworksSim iOS Unsigned IPA" --notes "Fixed shaders + FileSharing + fw_logger Save redirect"
           fi

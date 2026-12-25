@@ -21,7 +21,7 @@ jobs:
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=12.0 \
-            -dynamiclib -fvisibility=hidden \
+            -dynamiclib -fvisibility=hidden -lobjc \
             logger/fw_logger.c -o fw_logger.dylib
           codesign -s - fw_logger.dylib
           file fw_logger.dylib
@@ -58,6 +58,7 @@ else:
     print("Already injected:", cmd_path)
 PY
           codesign -f -s - "$APP_DIR/Frameworks/fw_logger.dylib"
+          APP_DIR="$APP_DIR" python3 -c 'import os,plistlib; ip=os.path.join(os.environ["APP_DIR"],"Info.plist"); pl=plistlib.loads(open(ip,"rb").read()); pl["UIFileSharingEnabled"]=True; pl["LSSupportsOpeningDocumentsInPlace"]=True; open(ip,"wb").write(plistlib.dumps(pl))'
           rm -rf "$APP_DIR/_CodeSignature"
           (cd ipa_work && zip -rq ../FireworksSim-iOS-logged.ipa Payload)
           ls -lh FireworksSim-iOS-logged.ipa
