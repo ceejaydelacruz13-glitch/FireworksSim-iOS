@@ -460,16 +460,47 @@ jobs:
           echo "=== Last 60 lines ==="
           tail -n 60 unity.log || echo "No unity.log output"
 
-      - name: Pack and upload Xcode project to release v1.2-xcode
+      - name: Direct IPA (swap new Data/shaders + FileSharing + fw_logger, no Xcode)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           sudo rm -rf ExportedProject || true
           sudo chmod -R a+rX build/iOS || true
-          cd build && zip -rq ../Fireworks_Xcode.zip iOS && cd ..
-          ls -lh Fireworks_Xcode.zip
-          if gh release view v1.2-xcode --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v1.2-xcode Fireworks_Xcode.zip --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create v1.2-xcode Fireworks_Xcode.zip --repo "$GITHUB_REPOSITORY" --title "Fireworks Xcode Project (Unity 2019.4)" --notes "Generated iOS Xcode project from v1.1-clean (256px + Unity 4 compatibility patches)"
-          fi
+          gh release download v1.3-ipa --repo "$GITHUB_REPOSITORY" --pattern "FireworksSim-iOS-unsigned.ipa" --dir . --clobber
+          rm -rf ipa_work managed_bak FireworksSim-iOS-fixed.ipa
+          mkdir -p ipa_work
+          unzip -q FireworksSim-iOS-unsigned.ipa -d ipa_work
+          APP_DIR=$(find ipa_work/Payload -maxdepth 1 -name "*.app" | head -n 1)
+          test -d "$APP_DIR"
+          cp -R "$APP_DIR/Data/Managed" managed_bak
+          rm -rf "$APP_DIR/Data"
+          cp -R build/iOS/Data "$APP_DIR/Data"
+          rm -rf "$APP_DIR/Data/Managed"
+          mv managed_bak "$APP_DIR/Data/Managed"
+          mkdir -p "$APP_DIR/Frameworks"
+          cp fw_logger.dylib "$APP_DIR/Frameworks/fw_logger.dylib"
+          APP_DIR="$APP_DIR" python3 - << 'PY'
+          import os, struct, plistlib
+          app = os.environ["APP_DIR"]
+          ip = os.path.join(app, "Info.plist")
+          pl = plistlib.loads(open(ip, "rb").read())
+          pl["UIFileSharingEnabled"] = True
+          pl["LSSupportsOpeningDocumentsInPlace"] = True
+          open(ip, "wb").write(plistlib.dumps(pl))
+          exe = os.path.join(app, pl["CFBundleExecutable"])
+          b = bytearray(open(exe, "rb").read())
+          if b"@rpath/fw_logger.dylib" not in b:
+              m, _, _, _, nc, sz, _, _ = struct.unpack_from("<IIIIIIII", b, 0)
+              assert m == 0xfeedfacf, "not arm64"
+              off = 32 + sz
+              assert b[off:off+48] == b"\x00" * 48, "no header space"
+              b[off:off+48] = struct.pack("<IIIIII", 12, 48, 24, 2, 65536, 65536) + b"@rpath/fw_logger.dylib\x00\x00"
+              struct.pack_into("<II", b, 16, nc + 1, sz + 48)
+              open(exe, "wb").write(b)
+              print("Injected @rpath/fw_logger.dylib into", exe)
+          print("Enabled FileSharing in", ip)
+          PY
+          rm -rf "$APP_DIR/_CodeSignature"
+          (cd ipa_work && zip -rq ../FireworksSim-iOS-fixed.ipa Payload)
+          ls -lh FireworksSim-iOS-fixed.ipa
+          gh release upload v1.3-ipa FireworksSim-iOS-fixed.ipa --repo "$GITHUB_REPOSITORY" --clobber

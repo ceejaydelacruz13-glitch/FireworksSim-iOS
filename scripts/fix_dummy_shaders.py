@@ -36,31 +36,19 @@ SubShader {{
     LOD 200
     Tags {{ "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" }}
     Pass {{
-        Cull Off
-        Lighting Off
-        ZWrite Off
-        Offset -1, -1
+        Cull Off Lighting Off ZWrite Off Offset -1, -1
         Blend SrcAlpha OneMinusSrcAlpha
         CGPROGRAM
         #pragma vertex vert
         #pragma fragment frag
         #include "UnityCG.cginc"
-        sampler2D _MainTex;
-        float4 _MainTex_ST;
+        sampler2D _MainTex; float4 _MainTex_ST;
         struct appdata_t {{ float4 vertex : POSITION; half4 color : COLOR; float2 uv : TEXCOORD0; }};
         struct v2f {{ float4 pos : SV_POSITION; half4 color : COLOR; float2 uv : TEXCOORD0; }};
         v2f vert(appdata_t v) {{
-            v2f o;
-            o.pos = UnityObjectToClipPos(v.vertex);
-            o.color = v.color;
-            o.uv = TRANSFORM_TEX(v.uv, _MainTex);
-            return o;
+            v2f o; o.pos = UnityObjectToClipPos(v.vertex); o.color = v.color; o.uv = TRANSFORM_TEX(v.uv, _MainTex); return o;
         }}
-        fixed4 frag(v2f i) : SV_Target {{
-            fixed4 c = i.color;
-            c.a *= tex2D(_MainTex, i.uv).a;
-            return c;
-        }}
+        fixed4 frag(v2f i) : SV_Target {{ fixed4 c = i.color; c.a *= tex2D(_MainTex, i.uv).a; return c; }}
         ENDCG
     }}
 }}
@@ -79,32 +67,20 @@ SubShader {{
     LOD 200
     Tags {{ "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" }}
     Pass {{
-        Cull Off
-        Lighting Off
-        ZWrite Off
-        Offset -1, -1
+        Cull Off Lighting Off ZWrite Off Offset -1, -1
         Blend {blend}
         CGPROGRAM
         #pragma vertex vert
         #pragma fragment frag
         #include "UnityCG.cginc"
-        sampler2D _MainTex;
-        float4 _MainTex_ST;
+        sampler2D _MainTex; float4 _MainTex_ST;
         {mask_decl}
         struct appdata_t {{ float4 vertex : POSITION; half4 color : COLOR; float2 uv : TEXCOORD0; }};
         struct v2f {{ float4 pos : SV_POSITION; half4 color : COLOR; float2 uv : TEXCOORD0; }};
         v2f vert(appdata_t v) {{
-            v2f o;
-            o.pos = UnityObjectToClipPos(v.vertex);
-            o.color = v.color;
-            o.uv = TRANSFORM_TEX(v.uv, _MainTex);
-            return o;
+            v2f o; o.pos = UnityObjectToClipPos(v.vertex); o.color = v.color; o.uv = TRANSFORM_TEX(v.uv, _MainTex); return o;
         }}
-        fixed4 frag(v2f i) : SV_Target {{
-            fixed4 c = tex2D(_MainTex, i.uv) * i.color;
-            {mask_line}
-            return c;
-        }}
+        fixed4 frag(v2f i) : SV_Target {{ fixed4 c = tex2D(_MainTex, i.uv) * i.color; {mask_line} return c; }}
         ENDCG
     }}
 }}
@@ -118,9 +94,7 @@ def make_depth(name, props):
 SubShader {{
     Tags {{ "Queue"="Geometry-10" "RenderType"="Opaque" }}
     Pass {{
-        ColorMask 0
-        ZWrite On
-        Cull Off
+        ColorMask 0 ZWrite On Cull Off
         CGPROGRAM
         #pragma vertex vert
         #pragma fragment frag
@@ -136,41 +110,27 @@ Fallback Off
 
 def make_particle(name, props, blend="SrcAlpha OneMinusSrcAlpha"):
     props = ensure_prop(props, "_MainTex", '_MainTex ("Particle Texture", 2D) = "white" {}')
-    tint = has_prop(props, "_TintColor")
-    col = has_prop(props, "_Color")
-    if tint:
-        cdecl = "fixed4 _TintColor;"
-        expr = "2.0 * i.color * _TintColor * tex2D(_MainTex, i.uv)"
-    elif col:
-        cdecl = "fixed4 _Color;"
-        expr = "i.color * _Color * tex2D(_MainTex, i.uv)"
+    if has_prop(props, "_TintColor"):
+        cdecl, expr = "fixed4 _TintColor;", "2.0 * i.color * _TintColor * tex2D(_MainTex, i.uv)"
+    elif has_prop(props, "_Color"):
+        cdecl, expr = "fixed4 _Color;", "i.color * _Color * tex2D(_MainTex, i.uv)"
     else:
-        cdecl = ""
-        expr = "i.color * tex2D(_MainTex, i.uv)"
+        cdecl, expr = "", "i.color * tex2D(_MainTex, i.uv)"
     return f'''Shader "{name}" {{
 {props}
 SubShader {{
     Tags {{ "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" }}
     Pass {{
-        Blend {blend}
-        Cull Off
-        Lighting Off
-        ZWrite Off
+        Blend {blend} Cull Off Lighting Off ZWrite Off
         CGPROGRAM
         #pragma vertex vert
         #pragma fragment frag
         #include "UnityCG.cginc"
-        sampler2D _MainTex;
-        float4 _MainTex_ST;
-        {cdecl}
+        sampler2D _MainTex; float4 _MainTex_ST; {cdecl}
         struct appdata_t {{ float4 vertex : POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; }};
         struct v2f {{ float4 pos : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; }};
         v2f vert(appdata_t v) {{
-            v2f o;
-            o.pos = UnityObjectToClipPos(v.vertex);
-            o.color = v.color;
-            o.uv = TRANSFORM_TEX(v.uv, _MainTex);
-            return o;
+            v2f o; o.pos = UnityObjectToClipPos(v.vertex); o.color = v.color; o.uv = TRANSFORM_TEX(v.uv, _MainTex); return o;
         }}
         fixed4 frag(v2f i) : SV_Target {{ return {expr}; }}
         ENDCG
@@ -192,12 +152,7 @@ SubShader {{
     sampler2D _MainTex;
     struct appdata_t {{ float4 vertex : POSITION; float2 uv : TEXCOORD0; }};
     struct v2f {{ float4 pos : SV_POSITION; float2 uv : TEXCOORD0; }};
-    v2f vert(appdata_t v) {{
-        v2f o;
-        o.pos = UnityObjectToClipPos(v.vertex);
-        o.uv = v.uv;
-        return o;
-    }}
+    v2f vert(appdata_t v) {{ v2f o; o.pos = UnityObjectToClipPos(v.vertex); o.uv = v.uv; return o; }}
     fixed4 frag(v2f i) : SV_Target {{ return tex2D(_MainTex, i.uv); }}
     ENDCG
 {p * 12}}}
@@ -219,15 +174,9 @@ SubShader {{
         #pragma vertex vert
         #pragma fragment frag
         #include "UnityCG.cginc"
-        samplerCUBE _Tex;
-        {tdecl}
+        samplerCUBE _Tex; {tdecl}
         struct v2f {{ float4 pos : SV_POSITION; float3 dir : TEXCOORD0; }};
-        v2f vert(float4 v : POSITION) {{
-            v2f o;
-            o.pos = UnityObjectToClipPos(v);
-            o.dir = v.xyz;
-            return o;
-        }}
+        v2f vert(float4 v : POSITION) {{ v2f o; o.pos = UnityObjectToClipPos(v); o.dir = v.xyz; return o; }}
         fixed4 frag(v2f i) : SV_Target {{ return {texpr}; }}
         ENDCG
     }}
@@ -255,19 +204,11 @@ Fallback Off
 '''
 
 def make_unlit_opaque(name, props):
-    hm = has_prop(props, "_MainTex")
-    hc = has_prop(props, "_Color")
+    hm, hc = has_prop(props, "_MainTex"), has_prop(props, "_Color")
     decls = ("sampler2D _MainTex; float4 _MainTex_ST;\n" if hm else "") + ("fixed4 _Color;\n" if hc else "")
     uv_in = "float2 uv : TEXCOORD0;" if hm else ""
     uv_set = "o.uv = TRANSFORM_TEX(v.uv, _MainTex);" if hm else ""
-    if hm and hc:
-        expr = "tex2D(_MainTex, i.uv) * _Color"
-    elif hm:
-        expr = "tex2D(_MainTex, i.uv)"
-    elif hc:
-        expr = "_Color"
-    else:
-        expr = "i.color"
+    expr = "tex2D(_MainTex, i.uv) * _Color" if (hm and hc) else ("tex2D(_MainTex, i.uv)" if hm else ("_Color" if hc else "i.color"))
     return f'''Shader "{name}" {{
 {props}
 SubShader {{
@@ -281,13 +222,7 @@ SubShader {{
         {decls}
         struct appdata_t {{ float4 vertex : POSITION; fixed4 color : COLOR; {uv_in} }};
         struct v2f {{ float4 pos : SV_POSITION; fixed4 color : COLOR; {uv_in} }};
-        v2f vert(appdata_t v) {{
-            v2f o;
-            o.pos = UnityObjectToClipPos(v.vertex);
-            o.color = v.color;
-            {uv_set}
-            return o;
-        }}
+        v2f vert(appdata_t v) {{ v2f o; o.pos = UnityObjectToClipPos(v.vertex); o.color = v.color; {uv_set} return o; }}
         fixed4 frag(v2f i) : SV_Target {{ return {expr}; }}
         ENDCG
     }}
@@ -297,28 +232,16 @@ Fallback Off
 '''
 
 def make_lit_surface(name, props, mode="opaque"):
-    hm = has_prop(props, "_MainTex")
-    hc = has_prop(props, "_Color")
-    hcut = has_prop(props, "_Cutoff")
+    hm, hc, hcut = has_prop(props, "_MainTex"), has_prop(props, "_Color"), has_prop(props, "_Cutoff")
     if mode == "cutout" and hcut:
-        tags = 'Tags { "Queue"="AlphaTest" "RenderType"="TransparentCutout" }'
-        pragma = "#pragma surface surf Lambert alphatest:_Cutoff"
+        tags, pragma = 'Tags { "Queue"="AlphaTest" "RenderType"="TransparentCutout" }', "#pragma surface surf Lambert alphatest:_Cutoff"
     elif mode == "transparent":
-        tags = 'Tags { "Queue"="Transparent" "RenderType"="Transparent" }'
-        pragma = "#pragma surface surf Lambert alpha:fade"
+        tags, pragma = 'Tags { "Queue"="Transparent" "RenderType"="Transparent" }', "#pragma surface surf Lambert alpha:fade"
     else:
-        tags = 'Tags { "RenderType"="Opaque" }'
-        pragma = "#pragma surface surf Lambert"
+        tags, pragma = 'Tags { "RenderType"="Opaque" }', "#pragma surface surf Lambert"
     in_fields = "float2 uv_MainTex;" if hm else "float4 color : COLOR;"
     decls = ("sampler2D _MainTex;\n" if hm else "") + ("fixed4 _Color;\n" if hc else "")
-    if hm and hc:
-        c_line = "fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color;"
-    elif hm:
-        c_line = "fixed4 c = tex2D(_MainTex, IN.uv_MainTex);"
-    elif hc:
-        c_line = "fixed4 c = _Color;"
-    else:
-        c_line = "fixed4 c = IN.color;"
+    c_line = "fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color;" if (hm and hc) else ("fixed4 c = tex2D(_MainTex, IN.uv_MainTex);" if hm else ("fixed4 c = _Color;" if hc else "fixed4 c = IN.color;"))
     return f'''Shader "{name}" {{
 {props}
 SubShader {{
@@ -328,11 +251,7 @@ SubShader {{
     {pragma}
     {decls}
     struct Input {{ {in_fields} }};
-    void surf(Input IN, inout SurfaceOutput o) {{
-        {c_line}
-        o.Albedo = c.rgb;
-        o.Alpha = c.a;
-    }}
+    void surf(Input IN, inout SurfaceOutput o) {{ {c_line} o.Albedo = c.rgb; o.Alpha = c.a; }}
     ENDCG
 }}
 Fallback "Mobile/VertexLit"
@@ -351,10 +270,8 @@ for root, _, files in os.walk(ASSETS_DIR):
         m = re.search(r'Shader\s+"([^"]+)"', txt)
         if not m:
             continue
-        name = m.group(1)
+        name, props = m.group(1), extract_properties(txt)
         nl = name.lower()
-        props = extract_properties(txt)
-
         if nl.startswith("unlit/text") or nl.startswith("unlit/dynamic font"):
             out, cat = make_ngui_font(name, props), "ngui_font"
         elif nl.startswith("unlit/depth"):
@@ -387,7 +304,6 @@ for root, _, files in os.walk(ASSETS_DIR):
             out, cat = make_lit_surface(name, props, "transparent"), "lit_trans"
         else:
             out, cat = make_lit_surface(name, props, "opaque"), "lit_opaque"
-
         open(fp, "w", encoding="utf-8").write(out)
         counts[cat] = counts.get(cat, 0) + 1
 
