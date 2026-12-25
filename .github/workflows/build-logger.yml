@@ -1,4 +1,4 @@
-name: Build fw_logger.dylib
+name: Build & Inject fw_logger
 
 on:
   workflow_dispatch:
@@ -7,20 +7,61 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  build-and-inject:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compile arm64 dylib
+
+      - name: Compile arm64 fw_logger.dylib
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=12.0 \
             -dynamiclib -fvisibility=hidden \
             logger/fw_logger.c -o fw_logger.dylib
-          file fw_logger.dylib
           codesign -s - fw_logger.dylib
+          file fw_logger.dylib
+
+      - name: Download unsigned IPA and inject fw_logger.dylib
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download v1.3-ipa --repo "$GITHUB_REPOSITORY" --pattern "FireworksSim-iOS-unsigned.ipa" --clobber
+          python3 -m pip -q install lief
+          rm -rf ipa_work Payload FireworksSim-iOS-logged.ipa
+          mkdir -p ipa_work
+          unzip -q FireworksSim-iOS-unsigned.ipa -d ipa_work
+          APP_DIR=$(find ipa_work/Payload -maxdepth 1 -name "*.app" | head -n 1)
+          test -d "$APP_DIR"
+          APP_NAME=$(basename "$APP_DIR" .app)
+          BIN="$APP_DIR/$APP_NAME"
+          test -f "$BIN"
+          mkdir -p "$APP_DIR/Frameworks"
+          cp fw_logger.dylib "$APP_DIR/Frameworks/fw_logger.dylib"
+          python3 - << 'PY'
+import lief, os
+bin_path = os.environ["BIN"]
+macho = lief.parse(bin_path)
+if hasattr(macho, "at"):
+    binary = macho.at(0)
+else:
+    binary = macho
+cmd_path = "@executable_path/Frameworks/fw_logger.dylib"
+existing = [c.name for c in binary.libraries]
+print("Existing libs:", existing[:10])
+if cmd_path not in existing:
+    binary.add_library(cmd_path)
+    binary.write(bin_path)
+    print("Injected:", cmd_path)
+else:
+    print("Already injected:", cmd_path)
+PY
+          codesign -f -s - "$APP_DIR/Frameworks/fw_logger.dylib"
+          rm -rf "$APP_DIR/_CodeSignature"
+          (cd ipa_work && zip -rq ../FireworksSim-iOS-logged.ipa Payload)
+          ls -lh FireworksSim-iOS-logged.ipa
+
       - name: Upload to v1.3-ipa
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload v1.3-ipa fw_logger.dylib --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload v1.3-ipa fw_logger.dylib FireworksSim-iOS-logged.ipa --repo "$GITHUB_REPOSITORY" --clobber

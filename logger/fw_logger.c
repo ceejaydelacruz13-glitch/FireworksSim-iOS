@@ -60,7 +60,6 @@ static void dump_backtrace(int sig) {
     if (g_fd >= 0) fsync(g_fd);
 }
 
-static struct sigaction g_prev[NSIG];
 static void on_sig(int sig, siginfo_t *info, void *ctx) {
     (void)info; (void)ctx;
     dump_backtrace(sig);
@@ -110,6 +109,6 @@ static void fw_init(void) {
         memset(&sa, 0, sizeof(sa));
         sa.sa_sigaction = on_sig;
         sa.sa_flags = SA_SIGINFO | SA_RESETHAND;
-        sigaction(sigs[i], &sa, &g_prev[sigs[i]]);
+        sigaction(sigs[i], &sa, NULL);
     }
 }
