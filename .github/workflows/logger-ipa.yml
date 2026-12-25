@@ -2,6 +2,11 @@ name: Build & Inject fw_logger
 
 on:
   workflow_dispatch: {}
+  push:
+    branches: [ main ]
+    paths:
+      - 'logger/fw_logger.c'
+      - '.github/workflows/logger-ipa.yml'
 
 permissions:
   contents: write
@@ -37,14 +42,11 @@ jobs:
           test -f "$BIN"
           mkdir -p "$APP_DIR/Frameworks"
           cp fw_logger.dylib "$APP_DIR/Frameworks/fw_logger.dylib"
-          python3 - << 'PY'
+          BIN="$BIN" python3 - << 'PY'
 import lief, os
 bin_path = os.environ["BIN"]
 macho = lief.parse(bin_path)
-if hasattr(macho, "at"):
-    binary = macho.at(0)
-else:
-    binary = macho
+binary = macho.at(0) if hasattr(macho, "at") else macho
 cmd_path = "@executable_path/Frameworks/fw_logger.dylib"
 existing = [c.name for c in binary.libraries]
 print("Existing libs:", existing[:10])
