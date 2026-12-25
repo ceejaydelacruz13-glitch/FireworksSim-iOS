@@ -435,7 +435,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          rm -rf ExportedProject
+          sudo rm -rf ExportedProject || true
+          sudo chmod -R a+rX build/iOS || true
           cd build && zip -rq ../Fireworks_Xcode.zip iOS && cd ..
           ls -lh Fireworks_Xcode.zip
           if gh release view v1.2-xcode --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
