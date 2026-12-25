@@ -213,17 +213,38 @@ jobs:
                   lambda s: re.sub(r'\bpublic\s+GUITexture\s+pausedGUI\s*;', 'public Behaviour pausedGUI;', s),
               )
 
-          def fix_webplayer(s):
-              s = re.sub(r'\bRuntimePlatform\.WindowsWebPlayer\b', '((RuntimePlatform)(-101))', s)
-              s = re.sub(r'\bRuntimePlatform\.OSXWebPlayer\b', '((RuntimePlatform)(-102))', s)
-              return s
-
-          for wp in (
-              "Scripts/Assembly-CSharp/NGUITools.cs",
-              "Scripts/Assembly-CSharp/UIInput.cs",
-              "Scripts/Assembly-CSharp/UIPanel.cs",
-          ):
-              patch_file(wp, fix_webplayer)
+          # Replace all removed Unity 4/5 RuntimePlatform enum values across all .cs files
+          removed_platforms = {
+              "WindowsWebPlayer": "((RuntimePlatform)(-101))",
+              "OSXWebPlayer": "((RuntimePlatform)(-102))",
+              "BB10Player": "((RuntimePlatform)(-103))",
+              "BlackBerryPlayer": "((RuntimePlatform)(-104))",
+              "WP8Player": "((RuntimePlatform)(-105))",
+              "MetroPlayerX86": "((RuntimePlatform)(-106))",
+              "MetroPlayerX64": "((RuntimePlatform)(-107))",
+              "MetroPlayerARM": "((RuntimePlatform)(-108))",
+              "TizenPlayer": "((RuntimePlatform)(-109))",
+              "NaCl": "((RuntimePlatform)(-110))",
+              "FlashPlayer": "((RuntimePlatform)(-111))",
+              "PS3": "((RuntimePlatform)(-112))",
+              "XBOX360": "((RuntimePlatform)(-113))",
+              "SamsungTVPlayer": "((RuntimePlatform)(-114))",
+          }
+          rp_re = re.compile(r'\bRuntimePlatform\.(' + '|'.join(removed_platforms.keys()) + r')\b')
+          rp_patched = 0
+          for dirpath, _, filenames in os.walk("ExportedProject/Assets"):
+              for fn in filenames:
+                  if fn.endswith(".cs") and fn != "PreWarm.cs":
+                      fp = os.path.join(dirpath, fn)
+                      with open(fp, "r", encoding="utf-8", errors="replace") as f:
+                          orig = f.read()
+                      new = rp_re.sub(lambda m: removed_platforms[m.group(1)], orig)
+                      if new != orig:
+                          with open(fp, "w", encoding="utf-8") as f:
+                              f.write(new)
+                          rp_patched += 1
+                          print(f"PATCHED RuntimePlatform: {fp}")
+          print(f"Patched RuntimePlatform enums in {rp_patched} files")
           PY
           mkdir -p build/iOS ExportedProject/Assets/Editor
           cat << 'CS' > ExportedProject/Assets/Editor/FastImport.cs
