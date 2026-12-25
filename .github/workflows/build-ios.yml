@@ -68,7 +68,7 @@ jobs:
               print(f"Removed {len(removed)} unused packages: {removed}")
 
           # 2. Parallel resize images to max 256px
-          max_dim = 256
+          max_dim = 1024
           exts = (".png", ".jpg", ".jpeg", ".tga", ".bmp")
           targets = []
           for dirpath, _, filenames in os.walk("ExportedProject/Assets"):
@@ -318,7 +318,7 @@ jobs:
                   var imp = assetImporter as TextureImporter;
                   if (imp == null) return;
                   imp.ClearPlatformTextureSettings("iPhone");
-                  imp.maxTextureSize = 256;
+                  imp.maxTextureSize = 1024;
                   imp.textureCompression = TextureImporterCompression.Uncompressed;
                   imp.mipmapEnabled = false;
               }
@@ -385,9 +385,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ExportedProject/Library
-          key: unity-lib-ios-2019.4-v3-256-${{ github.run_id }}
+          key: unity-lib-ios-2019.4-v4-1024-${{ github.run_id }}
           restore-keys: |
-            unity-lib-ios-2019.4-v3-256-
+            unity-lib-ios-2019.4-v4-1024-
 
       - name: Write Unity license file and machine-id
         env:
@@ -420,7 +420,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ExportedProject/Library
-          key: unity-lib-ios-2019.4-v3-256-${{ github.run_id }}
+          key: unity-lib-ios-2019.4-v4-1024-${{ github.run_id }}
 
       - name: Print Unity log (always)
         if: always()
