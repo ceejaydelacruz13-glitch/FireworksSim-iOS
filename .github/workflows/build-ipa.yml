@@ -37,6 +37,9 @@ jobs:
           echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
           echo "Found Xcode project in: $PROJ_DIR"
           find "$PROJ_DIR" \( -name "*.sh" -o -name "MapFileParser" -o -name "il2cpp" \) -exec chmod +x {} + 2>/dev/null || true
+          grep -rn "mno-thumb" "$PROJ_DIR/Unity-iPhone.xcodeproj/project.pbxproj" "$PROJ_DIR"/*.xcconfig 2>/dev/null || true
+          PROJ_DIR="$PROJ_DIR" python3 -c 'import glob,os,re; r=os.environ["PROJ_DIR"]; ps=[os.path.join(r,"Unity-iPhone.xcodeproj","project.pbxproj")]+glob.glob(os.path.join(r,"**","*.xcconfig"),recursive=True); [((n:=re.sub(r"(?<![A-Za-z0-9_-])-mno-thumb(?![A-Za-z0-9_-])","",re.sub(r"\x22-mno-thumb\x22,\s*","",re.sub(r"^[ \t]*\x22-mno-thumb\x22,?[ \t]*\r?\n","",s,flags=re.M))))!=s and (open(p,"w",encoding="utf-8").write(n),print("Stripped -mno-thumb from:",p))) for p in ps if os.path.exists(p) for s in [open(p,"r",encoding="utf-8",errors="replace").read()]]'
+          grep -rn "mno-thumb" "$PROJ_DIR/Unity-iPhone.xcodeproj/project.pbxproj" "$PROJ_DIR"/*.xcconfig 2>/dev/null || echo "No -mno-thumb left"
           xcodebuild -project "$PROJ_DIR/Unity-iPhone.xcodeproj" -list
 
       - name: Build unsigned iOS app
