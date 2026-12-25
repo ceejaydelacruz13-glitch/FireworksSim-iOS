@@ -102,7 +102,7 @@ jobs:
               resized = sum(ex.map(resize_one, targets))
           print(f"Downscaled {resized}/{len(targets)} images to max {max_dim}px")
 
-          # 3. Unity 4 -> 2019.4 script compatibility patches
+          # 3. Unity 4 -> 2019.4 script & asset compatibility patches
           def patch_file(rel, fn):
               p = os.path.join("ExportedProject/Assets", rel)
               if not os.path.exists(p):
@@ -124,6 +124,12 @@ jobs:
                   if os.path.exists(fp):
                       os.remove(fp)
                       print(f"REMOVED: {fp}")
+
+          # Clear invalid cross-scene GUID reference that triggers ReadObjectThreaded OOM loop
+          patch_file(
+              "MonoBehaviour/MonoBehaviour.asset",
+              lambda s: re.sub(r'(^\s*entries:).*', r'\1 []\n', s, flags=re.M | re.S),
+          )
 
           for unused in (
               "Plugins/Assembly-CSharp-firstpass/SimpleCaller.cs",
