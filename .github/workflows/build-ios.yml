@@ -251,6 +251,34 @@ jobs:
                           with open(fp, "w", encoding="utf-8") as f:
                               f.write(new2)
           print(f"Patched RuntimePlatform in {rp_patched} files, LoadAssetAtPath in {load_patched} files")
+          import pathlib as _pl
+          # 4. Guard NGUI UIPopupList / Localization / GUI_LanguageWindow Awake crashes on iOS IL2CPP
+          ngui_patched = 0
+          for root_dir in ("Plugins", "NGUI", "Scripts"):
+              base = _pl.Path("ExportedProject/Assets") / root_dir
+              if not base.exists():
+                  continue
+              for cs in base.rglob("*.cs"):
+                  txt = cs.read_text(encoding="utf-8", errors="ignore")
+                  orig = txt
+                  if "class UIPopupList" in txt and "TriggerCallbacks()" in txt and "fw_popup_guard" not in txt:
+                      txt = re.sub(
+                          r"(void TriggerCallbacks\(\)\s*\{)",
+                          r"\1 // fw_popup_guard\n        if (onChange == null && (eventReceiver == null || string.IsNullOrEmpty(functionName))) return;",
+                          txt,
+                          count=1,
+                      )
+                  if "class GUI_LanguageWindow" in txt and "Awake()" in txt and "fw_lang_guard" not in txt:
+                      txt = re.sub(
+                          r"((?:protected |private |public )?void Awake\(\)\s*\{)",
+                          r"\1 // fw_lang_guard\n        try { if (Localization.instance == null) return; } catch { return; }",
+                          txt,
+                          count=1,
+                      )
+                  if txt != orig:
+                      cs.write_text(txt, encoding="utf-8")
+                      ngui_patched += 1
+          print(f"Patched NGUI/Language guards in {ngui_patched} files")
           PY
           mkdir -p build/iOS ExportedProject/Assets/Plugins ExportedProject/Assets/Editor
           cat << 'CS' > ExportedProject/Assets/Plugins/Unity4Compat.cs
