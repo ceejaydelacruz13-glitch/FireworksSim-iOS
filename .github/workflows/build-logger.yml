@@ -1,7 +1,7 @@
 name: Build & Inject fw_logger
 
 on:
-  workflow_dispatch:
+  workflow_dispatch: {}
 
 permissions:
   contents: write
